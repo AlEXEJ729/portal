@@ -42,6 +42,8 @@ button{cursor:pointer}
 .author-dot{width:6px;height:6px;border-radius:50%;background:#c1d747}
 .notice{border:1px solid var(--line);padding:21px;color:#686b63;font-size:13px}
 .notice.error{color:#a3483e;border-color:#e4c4bf}
+.pagination-controls{display:flex;justify-content:center;align-items:center;gap:22px;margin-top:24px;color:#777a72;font-size:12px}
+.pagination-controls button:disabled{opacity:.45;cursor:not-allowed}
 .empty-state{text-align:center;padding:55px 20px 62px;border:1px solid var(--line);background:#fbfbf9}
 .empty-mark{margin:auto;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--lime);font:800 23px Manrope}
 .empty-state h3{font:600 20px Manrope;margin:17px 0 7px}

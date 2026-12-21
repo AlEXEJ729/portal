@@ -7,13 +7,15 @@ type Post = {
   title: string;
   content: string;
   createdAt: string;
-  author: { email: string };
 };
 
-type Session = { accessToken: string; user: { email: string; role: string } };
+type Session = { user: { id: number; email: string; role: string } };
+type Pagination = { page: number; limit: number; total: number; totalPages: number };
+type PostsResponse = { items: Post[]; pagination: Pagination };
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const apiUrl = (path: string) => `${API_URL}${path}`;
+const PAGE_SIZE = 10;
 
 async function responseError(response: Response) {
   try {
@@ -33,7 +35,7 @@ function Header({ session, onLogout }: { session: Session | null; onLogout: () =
       </Link>
       <nav className="nav-links">
         <Link to="/">Публикации</Link>
-        {session ? (
+        {session?.user.role === 'ADMIN' ? (
           <>
             <Link to="/admin">Админка</Link>
             <button className="nav-action" onClick={onLogout}>Выйти</button>
@@ -46,21 +48,48 @@ function Header({ session, onLogout }: { session: Session | null; onLogout: () =
   );
 }
 
+function PaginationControls({
+  pagination,
+  onPageChange,
+}: {
+  pagination: Pagination | null;
+  onPageChange: (page: number) => void;
+}) {
+  if (!pagination || pagination.totalPages < 2) return null;
+  return (
+    <div className="pagination-controls" aria-label="Страницы публикаций">
+      <button className="cancel-button" disabled={pagination.page <= 1} onClick={() => onPageChange(pagination.page - 1)}>
+        ← Назад
+      </button>
+      <span>{pagination.page} / {pagination.totalPages}</span>
+      <button className="cancel-button" disabled={pagination.page >= pagination.totalPages} onClick={() => onPageChange(pagination.page + 1)}>
+        Далее →
+      </button>
+    </div>
+  );
+}
+
 function HomePage() {
   const [posts, setPosts] = useState<Post[]>([]);
+  const [pagination, setPagination] = useState<Pagination | null>(null);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetch(apiUrl('/posts'))
+    setLoading(true);
+    fetch(apiUrl(`/posts?page=${page}&limit=${PAGE_SIZE}`))
       .then(async (response) => {
         if (!response.ok) throw new Error(await responseError(response));
-        return response.json() as Promise<Post[]>;
+        return response.json() as Promise<PostsResponse>;
       })
-      .then(setPosts)
+      .then((result) => {
+        setPosts(result.items);
+        setPagination(result.pagination);
+      })
       .catch((reason: Error) => setError(reason.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [page]);
 
   return (
     <main>
@@ -75,7 +104,7 @@ function HomePage() {
       <section className="feed section-wrap" id="publications">
         <div className="section-heading">
           <div><span className="eyebrow muted">ЖУРНАЛ · ОБНОВЛЯЕТСЯ РЕДАКЦИЕЙ</span><h2>Последние публикации</h2></div>
-          <span className="post-count">{posts.length.toString().padStart(2, '0')} записей</span>
+          <span className="post-count">{(pagination?.total ?? 0).toString().padStart(2, '0')} записей</span>
         </div>
         {loading && <div className="notice">Загружаем публикации…</div>}
         {error && <div className="notice error">{error}. Проверьте, что сервер запущен.</div>}
@@ -88,10 +117,11 @@ function HomePage() {
               <div className="card-meta"><span className="card-number">№ {String(index + 1).padStart(2, '0')}</span><time>{new Date(post.createdAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' })}</time></div>
               <h3>{post.title}</h3>
               <p>{post.content}</p>
-              <div className="card-author"><span className="author-dot" /> {post.author.email}</div>
+              <div className="card-author"><span className="author-dot" /> Редакция</div>
             </article>
           ))}
         </div>
+        <PaginationControls pagination={pagination} onPageChange={setPage} />
       </section>
       <footer><Link to="/" className="brand"><span className="brand-mark">т.</span><span>точка</span></Link><span>Место для хороших мыслей.</span><span>© {new Date().getFullYear()}</span></footer>
     </main>
@@ -113,6 +143,7 @@ function LoginPage({ onLogin }: { onLogin: (session: Session) => void }) {
       const response = await fetch(apiUrl('/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ email, password }),
       });
       if (!response.ok) throw new Error(await responseError(response));
@@ -150,6 +181,8 @@ function LoginPage({ onLogin }: { onLogin: (session: Session) => void }) {
 function AdminPage({ session }: { session: Session | null }) {
   const navigate = useNavigate();
   const [posts, setPosts] = useState<Post[]>([]);
+  const [pagination, setPagination] = useState<Pagination | null>(null);
+  const [page, setPage] = useState(1);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -158,10 +191,12 @@ function AdminPage({ session }: { session: Session | null }) {
   const [busy, setBusy] = useState(false);
 
   const loadPosts = useCallback(async () => {
-    const response = await fetch(apiUrl('/posts'));
+    const response = await fetch(apiUrl(`/posts?page=${page}&limit=${PAGE_SIZE}`), { credentials: 'include' });
     if (!response.ok) throw new Error(await responseError(response));
-    setPosts(await response.json() as Post[]);
-  }, []);
+    const result = await response.json() as PostsResponse;
+    setPosts(result.items);
+    setPagination(result.pagination);
+  }, [page]);
 
   useEffect(() => {
     if (!session) {
@@ -172,8 +207,6 @@ function AdminPage({ session }: { session: Session | null }) {
   }, [session, navigate, loadPosts]);
 
   if (!session) return null;
-  const token = session.accessToken;
-
   async function createPost(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -182,13 +215,15 @@ function AdminPage({ session }: { session: Session | null }) {
     try {
       const response = await fetch(apiUrl(editingId === null ? '/posts' : `/posts/${editingId}`), {
         method: editingId === null ? 'POST' : 'PATCH',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
         body: JSON.stringify({ title, content }),
       });
       if (!response.ok) throw new Error(await responseError(response));
       setTitle('');
       setContent('');
       setEditingId(null);
+      setPage(1);
       await loadPosts();
       setMessage(editingId === null ? 'Публикация добавлена' : 'Изменения сохранены');
     } catch (reason) {
@@ -199,12 +234,13 @@ function AdminPage({ session }: { session: Session | null }) {
   }
 
   async function deletePost(id: number) {
+    if (!window.confirm('Удалить эту публикацию? Это действие нельзя отменить.')) return;
     setError('');
     setMessage('');
     try {
       const response = await fetch(apiUrl(`/posts/${id}`), {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+        credentials: 'include',
       });
       if (!response.ok) throw new Error(await responseError(response));
       if (editingId === id) {
@@ -212,6 +248,7 @@ function AdminPage({ session }: { session: Session | null }) {
         setTitle('');
         setContent('');
       }
+      setPage(1);
       await loadPosts();
       setMessage('Публикация удалена');
     } catch (reason) {
@@ -238,6 +275,7 @@ function AdminPage({ session }: { session: Session | null }) {
           {posts.length === 0 ? <p className="quiet">Публикаций пока нет.</p> : <div className="manage-list">{posts.map((post) => (
             <article className="manage-item" key={post.id}><div><h3>{post.title}</h3><p>{new Date(post.createdAt).toLocaleDateString('ru-RU')} · {post.content.slice(0, 76)}{post.content.length > 76 ? '…' : ''}</p></div><div className="item-actions"><button className="edit-button" onClick={() => { setEditingId(post.id); setTitle(post.title); setContent(post.content); setMessage(''); setError(''); }}>Изменить</button><button className="delete-button" onClick={() => deletePost(post.id)} aria-label={`Удалить: ${post.title}`} title="Удалить публикацию">×</button></div></article>
           ))}</div>}
+          <PaginationControls pagination={pagination} onPageChange={setPage} />
         </section>
       </div>
     </main>
@@ -245,31 +283,46 @@ function AdminPage({ session }: { session: Session | null }) {
 }
 
 export default function App() {
-  const [session, setSession] = useState<Session | null>(() => {
-    const saved = localStorage.getItem('portal-session');
-    if (!saved) return null;
+  const [session, setSession] = useState<Session | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  useEffect(() => {
     try {
-      return JSON.parse(saved) as Session;
-    } catch {
-      localStorage.removeItem('portal-session');
-      return null;
+      window.localStorage.removeItem('portal-session');
+    } catch (reason) {
+      console.warn('Не удалось удалить сохранённую ранее сессию из браузера.', reason);
     }
-  });
+    fetch(apiUrl('/auth/me'), { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        return await response.json() as Session;
+      })
+      .then(setSession)
+      .catch(() => setSession(null))
+      .finally(() => setAuthChecked(true));
+  }, []);
 
   function login(nextSession: Session) {
-    localStorage.setItem('portal-session', JSON.stringify(nextSession));
     setSession(nextSession);
   }
 
-  function logout() {
-    localStorage.removeItem('portal-session');
-    setSession(null);
+  async function logout() {
+    try {
+      const response = await fetch(apiUrl('/auth/logout'), {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!response.ok) throw new Error(await responseError(response));
+      setSession(null);
+    } catch (reason) {
+      console.error('Не удалось завершить сеанс на сервере.', reason);
+    }
   }
 
   return <><Header session={session} onLogout={logout} /><Routes>
     <Route path="/" element={<HomePage />} />
     <Route path="/login" element={session ? <Navigate to="/admin" replace /> : <LoginPage onLogin={login} />} />
-    <Route path="/admin" element={<AdminPage session={session} />} />
+    <Route path="/admin" element={!authChecked ? <div className="notice">Проверяем сессию…</div> : session?.user.role === 'ADMIN' ? <AdminPage session={session} /> : <Navigate to="/login" replace />} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></>;
 }

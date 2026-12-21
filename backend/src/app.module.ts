@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import { getJwtSecret } from './config/security-config';
 import { AuthController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { AdminGuard } from './auth/guards/admin.guard';
@@ -11,9 +12,16 @@ import { UsersService } from './users/users.service';
 
 @Module({
   imports: [
-    JwtModule.register({
-      secret: process.env.JWT_SECRET || 'local-development-secret-change-me',
-      signOptions: { expiresIn: '8h' },
+    JwtModule.registerAsync({
+      useFactory: () => ({
+        secret: getJwtSecret(),
+        signOptions: {
+          expiresIn: '8h',
+          algorithm: 'HS256',
+          issuer: 'school-portal',
+          audience: 'school-portal-api',
+        },
+      }),
     }),
   ],
   controllers: [AuthController, PostsController],
