@@ -1,67 +1,70 @@
-# Отчёт проверки School Portal и Vercel
+# Отчёт о проверке School Portal и Production на Vercel
 
-Дата проверки: 21 декабря 2026 г.
+Дата проверки: 22 декабря 2026 г.
 
-## Резюме
+## Результат
 
-Репозиторий `AlEXEJ729/portal`, ветка `master`, синхронизирован с GitHub. Последний commit с исправлением production API URL — `da9fbd31c50bd9c5b7379fbe3e611c54f7125aff` (`fix: resolve portal errors and update production`). GitHub подтвердил успешный push. Статус Vercel для этого commit и последующего commit с отчётом: `success`, `Deployment has completed`.
+Frontend обновлён в существующем проекте Vercel `portal`, привязанном к `AlEXEJ729/portal`, ветке `master`. Исправлен frontend-сбой при получении публикаций от legacy API, который возвращает массив вместо объекта с пагинацией. Коммит `3978ee0dd366f4aa71f47758d95ab0319ced1f18` опубликован; соответствующий Production deployment имеет статус **Ready** и помечен как текущий.
 
-Локальная сборка прошла. Первоначально сообщённый домен (`https://portal-our-team.vercel.app`) отвечает `404 DEPLOYMENT_NOT_FOUND`. Позже сообщённый Vercel deployment URL `https://portal-i2ydp1dtw-alexej.vercel.app/` перенаправляет на Vercel login/SSO. Это подтверждает защиту deployment-аутентификацией, но не позволяет проверить сам интерфейс. Пользователь сообщил, что публичного backend API пока нет. Поэтому успешный статус сборки не подтверждает работоспособность публичного сайта/API.
+Публичный сайт открывается и показывает состояние «Новые публикации скоро появятся». Ошибка JavaScript при чтении списка публикаций больше не воспроизводится. При этом production API не соответствует backend в репозитории: запрос авторизованной сессии `/auth/me` блокируется CORS, а сам маршрут отвечает 404. Поэтому вход, восстановление сессии и административные действия на production не подтверждены и, вероятно, не работают. Этот отчёт не утверждает, что весь портал исправен.
 
-## Подтверждённые ошибки
+## Обнаруженные проблемы и выполненное исправление
 
-1. **Production frontend мог обращаться к `localhost:3000`.** Если `VITE_API_URL` не был задан в Vercel, сборка frontend использовала адрес localhost в браузере посетителя, а не адрес production backend.
-2. **Указанный production URL недоступен.** `https://portal-our-team.vercel.app/` возвращает Vercel `404 DEPLOYMENT_NOT_FOUND`.
-3. **Production backend API ещё не опубликован.** Пользователь подтвердил отсутствие публичного API origin. Поэтому запросы публикаций и авторизация в production работать не могут, пока backend не будет развёрнут и доступен по HTTPS.
-4. **В исходном коде нет конфигурации PostgreSQL.** `backend/prisma/schema.prisma` задаёт SQLite (`file:./dev.db`); папки с Prisma migrations нет. Пользователь сообщил, что ожидается PostgreSQL, но production PostgreSQL не подтверждён исходным кодом.
-5. **Публичная регистрация и личный кабинет отсутствуют в проекте.** Приложение предоставляет публичные публикации и вход администратора. Их не добавляли, сохраняя выбранный admin-only режим и текущую архитектуру.
+### Исправлено и проверено
 
-## Исправление
+- Production API `GET /posts?page=1&limit=10` возвращает legacy-массив `[]`, а не ожидаемый frontend объект `{ items, pagination }`. Предыдущая frontend-логика не обрабатывала такой ответ корректно и могла завершиться ошибкой чтения списка.
+- В `frontend/src/App.tsx` добавлен проверяющий парсер обоих форматов: legacy-массива и пагинированного объекта. Элементы публикаций и поля пагинации проверяются до использования; некорректный ответ приводит к явной ошибке.
+- После изменения локальная сборка прошла; после push live-сайт показал корректное пустое состояние, без исключений JavaScript для списка публикаций.
 
-- `frontend/src/App.tsx`: production больше не подставляет `http://localhost:3000`, если `VITE_API_URL` отсутствует. В таком случае UI показывает явную ошибку конфигурации. В production отклоняется незашифрованный HTTP API origin; localhost сохранён для разработки. Все API-вызовы используют общий проверяющий helper.
-- В том же файле сообщение ошибки публикаций больше не добавляет вводящую в заблуждение фразу о запуске сервера при любой ошибке.
-- Backend, Prisma schema, база данных и пользовательские данные не изменялись. Миграции и операции над БД не запускались.
+### Подтверждено и остаётся неисправленным
 
-## Проверки
+- Публичный Render API `https://portal-cno3.onrender.com` возвращает `Access-Control-Allow-Origin: *`. Запрос frontend к `/auth/me` выполняется с cookies (`credentials: include`), поэтому браузер блокирует его: credentialed CORS не разрешает wildcard origin.
+- `GET /auth/me` на текущем API отвечает 404 `Cannot GET /auth/me`. Текущий backend в GitHub реализует этот маршрут, что указывает на несовпадение запущенной версии Render API с репозиторием.
+- В browser console live-сайта после исправления списка публикаций остались CORS-ошибка `/auth/me` и связанный `net::ERR_FAILED`. Публичный интерфейс загружается, но это не доказывает работоспособность входа и admin API.
+- Публичный API возвращает пустой список публикаций (`[]`), поэтому отображение реальных записей проверить невозможно.
+
+Без доступа владельца к Render нельзя обновить его backend, проверить его переменные окружения или подтвердить безопасность/сохранность production базы. Секреты и учётные данные не запрашивались; вход и изменяющие данные запросы к API не выполнялись.
+
+## Файлы текущего изменения
+
+- `frontend/src/App.tsx` — совместимость с legacy и пагинированным ответом публикаций, валидация полученных значений.
+- `VERCEL_REPORT_RU.md` — этот отчёт с актуальными результатами проверки.
+
+Более ранние изменения безопасности и настройки production API URL содержатся в предыдущих коммитах ветки `master`; они не переписывались. Backend, схема Prisma, база данных и пользовательские данные в этой проверке не менялись. Миграции и операции удаления данных не запускались.
+
+## Сборка и тестирование
 
 | Проверка | Результат |
 |---|---|
-| Локальная актуальность ветки `master` до работы | Совпадала с GitHub commit `7721185` |
-| GitHub push commit `da9fbd3` | Успешен; `origin/master` совпадает с локальным `HEAD` |
-| Frontend `npm ci --ignore-scripts --no-audit` | Успешно |
-| Frontend `npm run build` (`tsc -b` + Vite) | Успешно |
-| Backend `npm ci --ignore-scripts --no-audit` | Успешно |
-| `prisma generate` | Успешно |
-| Backend `npm run build` | Успешно |
-| Frontend `npm audit --audit-level=low` | 0 уязвимостей |
-| Backend `npm audit --audit-level=low` | 7 advisories в транзитивных зависимостях инструментов: 4 High, 3 Moderate. Исправление требует major upgrade Prisma/Nest CLI; вслепую не выполнялось |
-| Browser: login page и переход без сессии на `/admin` | Страница входа отображается; `/admin` перенаправляет на вход |
-| Browser: отправка формы без production `VITE_API_URL` | Показано явное сообщение конфигурации; запрос к localhost не выполнялся |
-| Browser: мобильная ширина 375 px | Документ 360 px; горизонтального переполнения не обнаружено |
-| Первоначальный production URL | Неуспешен: `404 DEPLOYMENT_NOT_FOUND` |
-| Предоставленный Deployment URL | Перенаправляет на Vercel login/SSO; интерфейс недоступен без авторизации |
-| Production backend API | По сообщению пользователя, ещё не развёрнут |
-| Auth, admin API и публикации в production | Не проверены, поскольку API origin недоступен |
-| База данных / PostgreSQL credentials / миграции | Не проверялись и не изменялись; секреты не запрашивались |
+| Локальная `npm run build` во `frontend` (`tsc -b` + Vite) | Успешно |
+| Проверка Problems после изменения | Ошибок не найдено |
+| `git diff --check` | Успешно |
+| Проверка Git-состояния после публикации кода | Ветка `master` совпала с `origin/master`; рабочее дерево было чистым |
+| Проверка потенциальных секретов в добавленном diff | Срабатываний проверенных шаблонов не найдено |
+| Live frontend, `https://portal-alexej.vercel.app` | Открывается; отображает пустое состояние; JavaScript page errors не обнаружены |
+| Live API `GET /posts?page=1&limit=10` | HTTP 200, тело `[]`, CORS origin `*` |
+| Live API `GET /auth/me` | HTTP 404; браузерный запрос также блокируется CORS |
+| Login, регистрация, admin API, создание/изменение публикаций | Не проверялись: backend несовместим, тестовые/реальные учётные данные не использовались |
+| Мобильная ширина, backend build, база данных, миграции | В этой проверке не запускались |
 
-Предыдущая проверка API на временной локальной SQLite-БД подтвердила вход администратора и пользователя, HttpOnly cookie, защиту admin API, обработку неверного входа, rate limiting, logout и пагинацию. Эта проверка не заменяет тестирование production backend.
+В build logs Vercel зафиксировано успешное выполнение `npm run build` (`tsc -b && vite build`) и завершение deployment. Также присутствует предупреждение npm `Unknown env config "cache-dir"`; сборку оно не остановило. Значения переменных окружения не раскрывались и не проверялись.
 
 ## GitHub и Vercel
 
-- Репозиторий: `https://github.com/AlEXEJ729/portal`.
+- Репозиторий: [AlEXEJ729/portal](https://github.com/AlEXEJ729/portal).
 - Ветка: `master`.
-- Кодовый commit: `da9fbd31c50bd9c5b7379fbe3e611c54f7125aff`.
-- Push: успешен; GitHub `master` указывает на этот commit.
-- Vercel status check для кодового commit: `success` / `Deployment has completed`; [ссылка на deployment в Vercel](https://vercel.com/alexej/portal/2PyNPAfTMaEcqc8CxgT1nisChzRj).
-- Первоначальный пользовательский домен `https://portal-our-team.vercel.app/` возвращает 404. Deployment URL `https://portal-i2ydp1dtw-alexej.vercel.app/` требует Vercel login/SSO; production domain из настроек проекта не подтверждён.
-- Настройки Vercel (связанный repository, production branch, Root Directory, команды сборки, список env var names, домены и runtime logs) не удалось посмотреть: Dashboard перенаправляет к GitHub sign-in. Vercel connector в сессии недоступен.
-- По структуре репозитория backend размещается отдельно от frontend; Vercel deployment status подтверждает завершение deployment, но не раскрывает здесь Root Directory, build settings или environment variables.
+- Коммит исправления: [`3978ee0`](https://github.com/AlEXEJ729/portal/commit/3978ee0dd366f4aa71f47758d95ab0319ced1f18) — `fix: handle legacy posts API responses`.
+- Push этого коммита: успешен; `origin/master` совпал с локальным `HEAD`.
+- Vercel подтвердил связанный GitHub-репозиторий и production source `master`.
+- Root Directory: `frontend`; Build Command — `npm run build`; Output Directory — `dist`; отдельные overrides команд сборки/выходной папки не включены.
+- Production deployment ID: `D8wrxf2bJN1Ugwbdsabm9w7X4iAd`; источник — commit `3978ee0`; статус — **Ready**, Production, Current.
+- Публичный сайт: [https://portal-alexej.vercel.app](https://portal-alexej.vercel.app). Deployment создан для актуального коммита, а не только для старого SHA.
 
-## Оставшиеся действия
+## Что осталось сделать
 
-1. Владелец должен войти в Vercel Dashboard и проверить, что проект `portal` связан с `AlEXEJ729/portal`, production branch — `master`, а последний Production deployment соответствует commit `da9fbd3`.
-2. Уточнить production domain в Vercel → Project → Settings → Domains и проверить/настроить его alias. Предоставленный deployment URL сейчас требует Vercel login/SSO.
-3. Развернуть backend отдельно от Vercel frontend и задать production `VITE_API_URL` на его публичный HTTPS origin. Согласовать точный frontend origin в backend `CORS_ORIGINS`. Не отправлять значения секретов в переписку.
-4. Уточнить и согласовать фактического database provider. В опубликованной Prisma schema сейчас SQLite, а PostgreSQL требует отдельного безопасного изменения схемы/конфигурации и плана переноса данных. Не менять provider и не запускать миграции до резервной копии и подтверждения production-схемы.
-5. После появления рабочего API origin и доступного публичного production domain повторно проверить login, cookie/CORS, публикации, admin API, browser console и runtime logs.
-6. Планово обновить Prisma CLI и Nest CLI в отдельной совместимой работе, затем повторить npm audit.
+1. Владелец должен обновить или переподключить Render backend к проверенной версии `master`, предварительно сверив настройки и сохранив резервную копию данных.
+2. На backend следует настроить CORS с точным разрешённым production frontend origin, а не `*`, и убедиться, что доступны актуальные `/auth/me`, login/logout и admin routes. Не выполнять миграции и изменения базы без подтверждённого плана.
+3. После обновления backend повторно проверить cookie-auth, вход администратора, ограничения admin API, публикации, browser console и runtime logs.
+4. Проверить предупреждение окружения `cache-dir` в настройках/среде сборки Vercel, если владелец контролирует этот параметр.
+
+До устранения расхождения Render API нельзя заявлять, что authentication и административная часть production работают.
