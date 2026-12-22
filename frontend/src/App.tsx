@@ -13,9 +13,19 @@ type Session = { user: { id: number; email: string; role: string } };
 type Pagination = { page: number; limit: number; total: number; totalPages: number };
 type PostsResponse = { items: Post[]; pagination: Pagination };
 
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
-const apiUrl = (path: string) => `${API_URL}${path}`;
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '');
+const API_URL = configuredApiUrl || (import.meta.env.DEV ? 'http://localhost:3000' : '');
 const PAGE_SIZE = 10;
+
+async function apiFetch(path: string, init?: RequestInit) {
+  if (!API_URL) {
+    throw new Error('API не настроен. Укажите production-переменную VITE_API_URL в настройках Vercel.');
+  }
+  if (import.meta.env.PROD && !API_URL.startsWith('https://')) {
+    throw new Error('Production API должен использовать HTTPS. Проверьте VITE_API_URL в настройках Vercel.');
+  }
+  return fetch(`${API_URL}${path}`, init);
+}
 
 async function responseError(response: Response) {
   try {
@@ -78,7 +88,7 @@ function HomePage() {
 
   useEffect(() => {
     setLoading(true);
-    fetch(apiUrl(`/posts?page=${page}&limit=${PAGE_SIZE}`))
+    apiFetch(`/posts?page=${page}&limit=${PAGE_SIZE}`)
       .then(async (response) => {
         if (!response.ok) throw new Error(await responseError(response));
         return response.json() as Promise<PostsResponse>;
@@ -107,7 +117,7 @@ function HomePage() {
           <span className="post-count">{(pagination?.total ?? 0).toString().padStart(2, '0')} записей</span>
         </div>
         {loading && <div className="notice">Загружаем публикации…</div>}
-        {error && <div className="notice error">{error}. Проверьте, что сервер запущен.</div>}
+        {error && <div className="notice error">{error}</div>}
         {!loading && !error && posts.length === 0 && (
           <div className="empty-state"><span className="empty-mark">т.</span><h3>Здесь начинается история</h3><p>Новые публикации скоро появятся.</p></div>
         )}
@@ -140,7 +150,7 @@ function LoginPage({ onLogin }: { onLogin: (session: Session) => void }) {
     setError('');
     setBusy(true);
     try {
-      const response = await fetch(apiUrl('/auth/login'), {
+      const response = await apiFetch('/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -191,7 +201,7 @@ function AdminPage({ session }: { session: Session | null }) {
   const [busy, setBusy] = useState(false);
 
   const loadPosts = useCallback(async () => {
-    const response = await fetch(apiUrl(`/posts?page=${page}&limit=${PAGE_SIZE}`), { credentials: 'include' });
+    const response = await apiFetch(`/posts?page=${page}&limit=${PAGE_SIZE}`, { credentials: 'include' });
     if (!response.ok) throw new Error(await responseError(response));
     const result = await response.json() as PostsResponse;
     setPosts(result.items);
@@ -213,7 +223,7 @@ function AdminPage({ session }: { session: Session | null }) {
     setError('');
     setMessage('');
     try {
-      const response = await fetch(apiUrl(editingId === null ? '/posts' : `/posts/${editingId}`), {
+      const response = await apiFetch(editingId === null ? '/posts' : `/posts/${editingId}`, {
         method: editingId === null ? 'POST' : 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -238,7 +248,7 @@ function AdminPage({ session }: { session: Session | null }) {
     setError('');
     setMessage('');
     try {
-      const response = await fetch(apiUrl(`/posts/${id}`), {
+      const response = await apiFetch(`/posts/${id}`, {
         method: 'DELETE',
         credentials: 'include',
       });
@@ -292,7 +302,7 @@ export default function App() {
     } catch (reason) {
       console.warn('Не удалось удалить сохранённую ранее сессию из браузера.', reason);
     }
-    fetch(apiUrl('/auth/me'), { credentials: 'include' })
+    apiFetch('/auth/me', { credentials: 'include' })
       .then(async (response) => {
         if (!response.ok) return null;
         return await response.json() as Session;
@@ -308,7 +318,7 @@ export default function App() {
 
   async function logout() {
     try {
-      const response = await fetch(apiUrl('/auth/logout'), {
+      const response = await apiFetch('/auth/logout', {
         method: 'POST',
         credentials: 'include',
       });
