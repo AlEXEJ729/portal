@@ -4,7 +4,7 @@
 
 ## Результат
 
-Frontend обновлён в существующем проекте Vercel `portal`, привязанном к `AlEXEJ729/portal`, ветке `master`. Исправлен frontend-сбой при получении публикаций от legacy API, который возвращает массив вместо объекта с пагинацией. Коммит `3978ee0dd366f4aa71f47758d95ab0319ced1f18` опубликован; соответствующий Production deployment имеет статус **Ready** и помечен как текущий.
+Frontend обновлён в существующем проекте Vercel `portal`, привязанном к `AlEXEJ729/portal`, ветке `master`. Исправлен frontend-сбой при получении публикаций от legacy API, который возвращает массив вместо объекта с пагинацией. Коммит `3978ee0dd366f4aa71f47758d95ab0319ced1f18` опубликован; соответствующий Production deployment проверен со статусом **Ready**.
 
 Публичный сайт открывается и показывает состояние «Новые публикации скоро появятся». Ошибка JavaScript при чтении списка публикаций больше не воспроизводится. При этом production API не соответствует backend в репозитории: запрос авторизованной сессии `/auth/me` блокируется CORS, а сам маршрут отвечает 404. Поэтому вход, восстановление сессии и административные действия на production не подтверждены и, вероятно, не работают. Этот отчёт не утверждает, что весь портал исправен.
 
@@ -57,7 +57,7 @@ Frontend обновлён в существующем проекте Vercel `por
 - Push этого коммита: успешен; `origin/master` совпал с локальным `HEAD`.
 - Vercel подтвердил связанный GitHub-репозиторий и production source `master`.
 - Root Directory: `frontend`; Build Command — `npm run build`; Output Directory — `dist`; отдельные overrides команд сборки/выходной папки не включены.
-- Production deployment ID: `D8wrxf2bJN1Ugwbdsabm9w7X4iAd`; источник — commit `3978ee0`; статус — **Ready**, Production, Current.
+- Production deployment ID: `D8wrxf2bJN1Ugwbdsabm9w7X4iAd`; источник — commit `3978ee0`; статус — **Ready** (проверен после сборки).
 - Публичный сайт: [https://portal-alexej.vercel.app](https://portal-alexej.vercel.app). Deployment создан для актуального коммита, а не только для старого SHA.
 
 ## Что осталось сделать
