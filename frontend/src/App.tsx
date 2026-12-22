@@ -13,6 +13,78 @@ type Session = { user: { id: number; email: string; role: string } };
 type Pagination = { page: number; limit: number; total: number; totalPages: number };
 type PostsResponse = { items: Post[]; pagination: Pagination };
 
+function isPost(value: unknown): value is Post {
+  if (!value || typeof value !== 'object') return false;
+  const post = value as Record<string, unknown>;
+  return (
+    typeof post.id === 'number' &&
+    typeof post.title === 'string' &&
+    typeof post.content === 'string' &&
+    typeof post.createdAt === 'string'
+  );
+}
+
+function parsePostsResponse(value: unknown, page: number, limit: number): PostsResponse {
+  if (Array.isArray(value)) {
+    const items = value.filter(isPost);
+    if (items.length !== value.length) {
+      throw new Error('Сервер вернул некорректный список публикаций');
+    }
+    return {
+      items,
+      pagination: { page, limit, total: items.length, totalPages: items.length > 0 ? 1 : 0 },
+    };
+  }
+
+  if (!value || typeof value !== 'object') {
+    throw new Error('Сервер вернул некорректный список публикаций');
+  }
+
+  const response = value as Record<string, unknown>;
+  const rawItems = response.items;
+  const pagination = response.pagination;
+  if (
+    !Array.isArray(rawItems) ||
+    !pagination ||
+    typeof pagination !== 'object'
+  ) {
+    throw new Error('Сервер вернул некорректный список публикаций');
+  }
+
+  const items = rawItems.filter(isPost);
+  if (items.length !== rawItems.length) {
+    throw new Error('Сервер вернул некорректный список публикаций');
+  }
+
+  const pageInfo = pagination as Record<string, unknown>;
+  if (
+    typeof pageInfo.page !== 'number' ||
+    typeof pageInfo.limit !== 'number' ||
+    typeof pageInfo.total !== 'number' ||
+    typeof pageInfo.totalPages !== 'number' ||
+    !Number.isInteger(pageInfo.page) ||
+    pageInfo.page < 1 ||
+    !Number.isInteger(pageInfo.limit) ||
+    pageInfo.limit < 1 ||
+    !Number.isInteger(pageInfo.total) ||
+    pageInfo.total < 0 ||
+    !Number.isInteger(pageInfo.totalPages) ||
+    pageInfo.totalPages < 0
+  ) {
+    throw new Error('Сервер вернул некорректную пагинацию публикаций');
+  }
+
+  return {
+    items,
+    pagination: {
+      page: pageInfo.page,
+      limit: pageInfo.limit,
+      total: pageInfo.total,
+      totalPages: pageInfo.totalPages,
+    },
+  };
+}
+
 const configuredApiUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '');
 const API_URL = configuredApiUrl || (import.meta.env.DEV ? 'http://localhost:3000' : '');
 const PAGE_SIZE = 10;
@@ -91,7 +163,7 @@ function HomePage() {
     apiFetch(`/posts?page=${page}&limit=${PAGE_SIZE}`)
       .then(async (response) => {
         if (!response.ok) throw new Error(await responseError(response));
-        return response.json() as Promise<PostsResponse>;
+        return parsePostsResponse(await response.json(), page, PAGE_SIZE);
       })
       .then((result) => {
         setPosts(result.items);
@@ -203,7 +275,7 @@ function AdminPage({ session }: { session: Session | null }) {
   const loadPosts = useCallback(async () => {
     const response = await apiFetch(`/posts?page=${page}&limit=${PAGE_SIZE}`, { credentials: 'include' });
     if (!response.ok) throw new Error(await responseError(response));
-    const result = await response.json() as PostsResponse;
+    const result = parsePostsResponse(await response.json(), page, PAGE_SIZE);
     setPosts(result.items);
     setPagination(result.pagination);
   }, [page]);
